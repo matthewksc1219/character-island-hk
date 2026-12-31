@@ -1,0 +1,42 @@
+name: 自動逐批加字
+# 每日兩次（香港時間約 09:17 / 21:17，避開整點同開台高峰）＋手動掣
+on:
+  schedule:
+    - cron: "17 1,13 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: add-chars
+  cancel-in-progress: false
+jobs:
+  add-batch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 加下一批字（5 Level / 60 字）
+        id: batch
+        run: |
+          python3 scripts/add_batch.py | tee /tmp/summary.json
+          echo "added=$(python3 -c "import json;print(json.load(open('/tmp/summary.json'))['added'])")" >> "$GITHUB_OUTPUT"
+          echo "summary=$(cat /tmp/summary.json)" >> "$GITHUB_OUTPUT"
+      - name: 自動檢查閘（fail 唔 commit）
+        if: steps.batch.outputs.added != '0'
+        run: python3 scripts/check.py
+      - name: Commit 推送（Pages 自動部署）
+        if: steps.batch.outputs.added != '0'
+        run: |
+          git config user.name "character-island-bot"
+          git config user.email "actions@github.com"
+          git add -A
+          MSG=$(python3 -c "
+          import json; s=json.load(open('/tmp/summary.json'))
+          print(f\"自動加字 v{s['version']}：第{s['stage']}階段 Level {s['levels']} 加 {s['added']} 字，累計 {s['stage_chars']} 字\")")
+          git commit -m "$MSG"
+          git push
+      - name: 無新字（全部加晒或待核）
+        if: steps.batch.outputs.added == '0'
+        run: echo "無新字可加，唔 commit。Summary：${{ steps.batch.outputs.summary }}"
