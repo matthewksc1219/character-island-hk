@@ -97,6 +97,9 @@
   @media (prefers-color-scheme: dark){.char-info .jyut{color:#7fe3d4}}
   .char-info .word{font-size:1.1rem; color:var(--muted)}
   .listen-btn{background:var(--teal); color:#fff; width:100%; margin-top:14px; font-size:1.1rem; display:flex; align-items:center; justify-content:center; gap:10px}
+  .voice-badges{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:6px 0 0;font-size:.78rem;color:var(--muted)}
+  .voice-badges span{background:rgba(255,255,255,.65);border:1px solid rgba(0,0,0,.08);border-radius:999px;padding:2px 10px}
+  .voice-badges span.missing{color:#b3541e}
   .listen-status{min-height:1.4em; font-size:.88rem; color:var(--muted); margin:6px 2px 0; text-align:center}
   .stroke-track{margin-top:12px}
   .stroke-track .label{font-weight:800; margin-bottom:8px}
@@ -203,7 +206,7 @@
     .dot{width:34px; height:34px; font-size:.9rem; border-width:2.5px}
     .stroke-name{font-size:.95rem}
     .board-col{gap:8px}
-    .board{width:min(94vw,calc(100dvh - 570px),560px); min-width:min(94vw,240px)}
+    .board{width:min(94vw,calc(100dvh - 600px),560px); min-width:min(94vw,240px)}
     .board-hint{font-size:.88rem}
     .controls{gap:8px}
     .controls button{flex:1 1 42%; max-width:none; min-height:48px; font-size:.98rem; padding:.45rem .6rem}
@@ -286,6 +289,7 @@
           <button type="button" class="listen-btn" id="btn-listen-yue">🔊 廣東話讀音</button>
           <button type="button" class="listen-btn put" id="btn-listen-put">🔊 普通話讀音</button>
         </div>
+        <p class="voice-badges"><span id="voice-badge-yue">廣東話聲：檢查緊…</span><span id="voice-badge-put">普通話聲：檢查緊…</span></p>
         <p class="listen-status" id="listen-status" aria-live="polite"></p>
         <div class="stroke-track">
           <div class="label">筆順進度</div>
@@ -922,6 +926,55 @@
   var voices=[];
   var currentUtterance=null; /* 全域引用，防止 utterance 被 GC 令朗讀中斷 */
   var speakSeq=0;
+  function normLang(v){ return (v&&v.lang||"").toLowerCase().replace(/_/g,"-"); }
+  /* 嚴格分聲（死線）：廣東話只 zh-HK／yue* 或已知廣東話聲名，
+     明確排除 zh-CN／zh-TW／zh-SG；普通話只 zh-CN／zh-TW／zh-SG，排除 zh-HK。
+     寧願唔出聲提示加入語音，唔可以用另一種語言把聲冒充。 */
+  var YUE_NAMES=["sin-ji","sinji","粵語","廣東話","cantonese"];
+  var PUT_NAMES=["ting-ting","tingting","mei-jia","meijia","li-mu","limu","yu-shu","yushu","普通話","mandarin"];
+  function voiceKind(v){
+    var lang=normLang(v), name=(v&&v.name||"").toLowerCase();
+    if(lang==="zh-hk"||lang.indexOf("yue")===0) return "yue";
+    if(lang==="zh-cn"||lang==="zh-tw"||lang==="zh-sg") return "put";
+    if(lang.indexOf("zh")===0){
+      /* 其他 zh-* 變體：只認聲名，認唔出當唔啱用，唔估 */
+      for(var i=0;i<YUE_NAMES.length;i++) if(name.indexOf(YUE_NAMES[i])>=0) return "yue";
+      for(var j=0;j<PUT_NAMES.length;j++) if(name.indexOf(PUT_NAMES[j])>=0) return "put";
+      return null;
+    }
+    for(var k=0;k<YUE_NAMES.length;k++) if(name.indexOf(YUE_NAMES[k])>=0) return "yue";
+    return null;
+  }
+  function pickVoiceFor(kind){
+    loadVoices();
+    var prefs = kind==="yue" ? ["zh-hk","yue-hk","yue"] : ["zh-cn","zh-tw","zh-sg"];
+    for(var i=0;i<prefs.length;i++){
+      for(var j=0;j<voices.length;j++){
+        if(voiceKind(voices[j])===kind && normLang(voices[j]).indexOf(prefs[i])===0) return voices[j];
+      }
+    }
+    for(var m=0;m<voices.length;m++) if(voiceKind(voices[m])===kind) return voices[m];
+    return null;
+  }
+  function voiceLabel(v){ return v ? (v.name+"・"+(v.lang||"")) : ""; }
+  function updateVoiceBadges(){
+    var by=$("voice-badge-yue"), bp=$("voice-badge-put");
+    if(!by||!bp) return;
+    if(!("speechSynthesis" in window)){
+      by.textContent="廣東話聲：裝置未支援朗讀"; bp.textContent="普通話聲：裝置未支援朗讀";
+      by.className="missing"; bp.className="missing"; return;
+    }
+    loadVoices();
+    if(!voices.length){
+      by.textContent="廣東話聲：檢查緊…"; bp.textContent="普通話聲：檢查緊…";
+      by.className=""; bp.className=""; return;
+    }
+    var vy=pickVoiceFor("yue"), vp=pickVoiceFor("put");
+    by.textContent = vy ? "廣東話聲："+voiceLabel(vy) : "廣東話聲：未有，要去設定加入";
+    bp.textContent = vp ? "普通話聲："+voiceLabel(vp) : "普通話聲：未有，要去設定加入";
+    by.className = vy ? "" : "missing";
+    bp.className = vp ? "" : "missing";
+  }
   function loadVoices(){
     if(!("speechSynthesis" in window)) return voices;
     var list=window.speechSynthesis.getVoices()||[];
@@ -929,22 +982,13 @@
     return voices;
   }
   if("speechSynthesis" in window){
-    loadVoices();
-    window.speechSynthesis.addEventListener("voiceschanged",loadVoices);
+    loadVoices(); updateVoiceBadges();
+    window.speechSynthesis.addEventListener("voiceschanged",function(){ loadVoices(); updateVoiceBadges(); });
     /* 頁面載入後再預載幾次，撳掣嗰陣聲線清單盡量已經齊 */
-    setTimeout(loadVoices,300);
-    setTimeout(loadVoices,1200);
-  }
-  function pickVoiceFor(kind){
-    loadVoices();
-    var prefs = kind==="yue" ? ["zh-hk","yue"] : ["zh-cn","zh-tw","zh-sg"];
-    for(var i=0;i<prefs.length;i++){
-      for(var j=0;j<voices.length;j++){
-        var lang=(voices[j].lang||"").toLowerCase().replace("_","-");
-        if(lang.indexOf(prefs[i])===0) return voices[j];
-      }
-    }
-    return null;
+    setTimeout(function(){ loadVoices(); updateVoiceBadges(); },300);
+    setTimeout(function(){ loadVoices(); updateVoiceBadges(); },1200);
+    /* 首次任何點擊即再載入聲線（iOS 有時要互動先俾清單） */
+    document.addEventListener("pointerdown",function(){ loadVoices(); updateVoiceBadges(); },{once:true});
   }
   function speak(text,statusEl,kind){
     if(!("speechSynthesis" in window)){
@@ -954,25 +998,32 @@
     var synth=window.speechSynthesis;
     loadVoices();
     var v=pickVoiceFor(kind);
-    if(!v && voices.length>0){
+    updateVoiceBadges();
+    if(!v && voices.length===0){
+      /* 聲線清單未載入：唔可以用 lang 指定扮讀——iOS 會忽略 lang
+         用預設普通話聲，令廣東話掣讀出普通話（Kenny 真機報告）。
+         寧願叫用戶再撳一次，唔冒充。 */
+      statusEl.textContent="聲線清單載入緊，請再撳一次讀音掣。";
+      window.speechSynthesis.addEventListener("voiceschanged",function(){ loadVoices(); updateVoiceBadges(); },{once:true});
+      setTimeout(function(){ loadVoices(); updateVoiceBadges(); },600);
+      return;
+    }
+    if(!v){
       /* 聲線清單已經載入、真係冇啱嘅聲：講清楚點加，唔用其他語言聲冒充 */
       statusEl.textContent = kind==="yue"
         ? "搵唔到廣東話聲：去「設定 → 輔助使用 → 語音內容 → 語音」加入廣東話（香港）語音，再返嚟撳多次。唔會用普通話聲代替廣東話㗎。"
         : "搵唔到普通話聲：去「設定 → 輔助使用 → 語音內容 → 語音」加入普通話語音，再返嚟撳多次。";
       return;
     }
-    /* 有聲，或者聲線清單仲未載入（voices 空）：即刻同步 speak。
-       清單未載入時用 lang 指定語言，系統會用啱語言嘅聲讀，
-       唔等 voiceschanged，免得脫離點擊手勢俾 iOS 靜音。 */
+    /* 只用已核實啱語言嘅聲同步 speak，唔用 lang fallback */
     var seq=++speakSeq;
     var u=new SpeechSynthesisUtterance(text);
-    if(v){ u.voice=v; u.lang=v.lang; }
-    else { u.lang = kind==="yue" ? "zh-HK" : "zh-CN"; }
+    u.voice=v; u.lang=v.lang;
     u.volume=1; u.rate=0.82; u.pitch=1.05;
     var started=false;
     u.onstart=function(){
       started=true;
-      if(seq===speakSeq) statusEl.textContent="朗讀緊…聽唔到就檢查靜音掣同音量。";
+      if(seq===speakSeq) statusEl.textContent="朗讀緊…（"+voiceLabel(v)+"）聽唔到就檢查靜音掣同音量。";
     };
     u.onend=function(){
       if(currentUtterance===u) currentUtterance=null;
@@ -985,7 +1036,7 @@
       statusEl.textContent="有聲但播唔出：檢查裝置側邊靜音掣有冇開、音量推大，再撳多次試吓。";
     };
     currentUtterance=u;
-    statusEl.textContent="準備出聲…";
+    statusEl.textContent="準備出聲…（"+voiceLabel(v)+"）";
     /* 只喺真係讀緊／排緊隊先 cancel，唔好無條件 cancel 吞聲；
        cancel 之後即刻同步 speak，唔好 setTimeout 延遲。 */
     if(synth.speaking||synth.pending) synth.cancel();
@@ -996,7 +1047,7 @@
     setTimeout(function(){
       if(seq!==speakSeq||started) return;
       if(synth.speaking||synth.pending){
-        statusEl.textContent="朗讀緊…聽唔到就檢查靜音掣同音量。";
+        statusEl.textContent="朗讀緊…（"+voiceLabel(v)+"）聽唔到就檢查靜音掣同音量。";
       }else{
         statusEl.textContent="有聲但播唔出：檢查裝置側邊靜音掣有冇開、音量推大，再撳多次試吓。";
       }
