@@ -183,6 +183,34 @@
   @media (min-width:721px) and (max-width:900px){
     .char-grid{grid-template-columns:repeat(4,1fr)}
   }
+  /* 手機直向練字：一屏睇晒主要操作，田字格跟可用高度縮放 */
+  @media (max-width:720px) and (orientation:portrait){
+    .wrap{padding:10px 12px 4px}
+    .practice{gap:10px}
+    .side{padding:10px 12px; border-radius:22px}
+    .side .mascot{width:54px; height:54px; border-radius:16px}
+    .speech{font-size:.98rem; line-height:1.35}
+    .char-info{margin-top:8px; padding:2px 12px; gap:10px}
+    .char-info .big{font-size:2.3rem}
+    .char-info .jyut{font-size:1rem}
+    .char-info .pin{font-size:.92rem}
+    .char-info .word{font-size:.95rem}
+    .listen-row{grid-template-columns:1fr 1fr; gap:8px; margin-top:8px}
+    .listen-row .listen-btn{min-height:48px; font-size:.98rem; padding:.4rem .5rem}
+    .listen-status{min-height:0; margin-top:3px; font-size:.8rem}
+    .listen-status:empty{display:none}
+    .stroke-track{margin-top:6px; gap:4px 10px}
+    .dot{width:34px; height:34px; font-size:.9rem; border-width:2.5px}
+    .stroke-name{font-size:.95rem}
+    .board-col{gap:8px}
+    .board{width:min(94vw,calc(100dvh - 570px),560px); min-width:min(94vw,240px)}
+    .board-hint{font-size:.88rem}
+    .controls{gap:8px}
+    .controls button{flex:1 1 42%; max-width:none; min-height:48px; font-size:.98rem; padding:.45rem .6rem}
+    .bottom-nav{padding:6px 10px calc(6px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+    .bottom-nav button{min-height:54px; font-size:.95rem}
+    .bottom-nav button svg{width:24px; height:24px}
+  }
 </style>
 </head>
 <body>
@@ -773,15 +801,36 @@
       showView(v);
     });
   });
+  /* 字形置中：按筆順座標 bounding box 平移縮放，上下左右留白均勻。
+     描寫判定用同一套座標，所以示範同描寫目標一致。 */
+  function normalizeStrokes(strokes){
+    if(!strokes || strokes._norm) return strokes;
+    var minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
+    strokes.forEach(function(s){ s.pts.forEach(function(p){
+      if(p[0]<minX)minX=p[0]; if(p[0]>maxX)maxX=p[0];
+      if(p[1]<minY)minY=p[1]; if(p[1]>maxY)maxY=p[1];
+    });});
+    var w=maxX-minX, h=maxY-minY;
+    if(w<=0||h<=0) return strokes;
+    var scale=Math.min(1.18, 780/Math.max(w,h));
+    var cx=(minX+maxX)/2, cy=(minY+maxY)/2;
+    strokes.forEach(function(s){
+      s.pts=s.pts.map(function(p){
+        return [Math.round(500+(p[0]-cx)*scale), Math.round(500+(p[1]-cy)*scale)];
+      });
+    });
+    strokes._norm=true;
+    return strokes;
+  }
   function ensureStrokes(c){
     if(c.strokes) return Promise.resolve(c);
-    var ck=(c.stage||1)+"-"+c.level; if(levelCache[ck]){ c.strokes=levelCache[ck][c.ch]; return Promise.resolve(c); }
+    var ck=(c.stage||1)+"-"+c.level; if(levelCache[ck]){ c.strokes=normalizeStrokes(levelCache[ck][c.ch]); return Promise.resolve(c); }
     return fetch("data/s"+(c.stage||1)+"-level-"+c.level+".json").then(function(r){
       if(!r.ok) throw new Error("load fail");
       return r.json();
     }).then(function(d){
       levelCache[ck]=d;
-      CHARS.forEach(function(x){ if(x.level===c.level && (x.stage||1)===(c.stage||1)) x.strokes=d[x.ch]; });
+      CHARS.forEach(function(x){ if(x.level===c.level && (x.stage||1)===(c.stage||1)) x.strokes=normalizeStrokes(d[x.ch]); });
       return c;
     });
   }
