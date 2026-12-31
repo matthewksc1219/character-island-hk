@@ -8,7 +8,7 @@ Hanzi Writer data 2.0.1 medians（Arphic Public License，固定版本下載校�
 用法：python3 scripts/add_batch.py [--dry-run] [--batch 60]
 輸出最後一行 JSON summary；無新字時 {"added":0,...}。
 """
-import argparse, hashlib, json, math, os, re, sys, tarfile, urllib.request
+import argparse, hashlib, json, math, os, re, subprocess, sys, tarfile, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HANZI_URL = "https://registry.npmjs.org/hanzi-writer-data/-/hanzi-writer-data-2.0.1.tgz"
@@ -253,6 +253,15 @@ def main():
         f.write("逐項核：粵拼、拼音、多音字按配詞、配詞常用繁體、筆順香港寫法。\n\n")
         for c in sample:
             f.write(f"- {c['ch']}（Level {c['level']}）粵拼 {c['jyut']}／拼音 {c['pin']}／配詞 {c['word']}／{c['n']} 筆\n")
+    # 預錄讀音：新字兩邊都要生成（廣東話真廣東話聲、普通話真普通話聲），
+    # 生成服務唔可用就停低報錯，唔出冇聲批次（workflow 呢步 fail 就唔 commit）
+    gen = subprocess.run([sys.executable, f'{ROOT}/scripts/gen_audio.py',
+                          '--chars', ''.join(c['ch'] for c in new_meta)],
+                         capture_output=True, text=True)
+    print(gen.stdout, file=sys.stderr)
+    if gen.returncode != 0:
+        print(gen.stderr, file=sys.stderr)
+        sys.exit('預錄讀音生成失敗，停低唔出呢批')
     print(json.dumps(summary, ensure_ascii=False))
 
 if __name__ == '__main__':

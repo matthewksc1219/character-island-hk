@@ -265,7 +265,7 @@
       <div class="char-grid" id="char-grid"></div>
     </div>
 
-    <p class="note">說明：第一學習階段而家有 20 個 Level、共 240 個字，係參考教育局《香港小學學習字詞表》第一學習階段（小一至小三）揀嘅常用字，逐批加緊；Level 次序係本程式按常用字行先、筆畫大致由少至多安排（個別常用字行先，筆畫分組有例外，例如「之」「吸」），唔係教育局逐年級表，亦唔係教育局官方教材，冇教育局認可。每個字同時標示廣東話讀音（粵拼）同普通話讀音（漢語拼音），多音字按配詞讀音標示。筆順座標源自開源 Hanzi Writer data（Arphic Public License，唔係 MIT），同香港字形可能有少少出入，逐批核實中。免費、冇廣告、冇排行榜、冇限時，唔會收集小朋友嘅個人資料；首次開啟需要網絡載入字庫（筆順按 Level 分檔載入），星星同進度只存喺呢部裝置。</p>
+    <p class="note">說明：第一學習階段而家有 20 個 Level、共 240 個字，係參考教育局《香港小學學習字詞表》第一學習階段（小一至小三）揀嘅常用字，逐批加緊；Level 次序係本程式按常用字行先、筆畫大致由少至多安排（個別常用字行先，筆畫分組有例外，例如「之」「吸」），唔係教育局逐年級表，亦唔係教育局官方教材，冇教育局認可。每個字同時標示廣東話讀音（粵拼）同普通話讀音（漢語拼音），多音字按配詞讀音標示。讀音掣播預錄聲（廣東話真廣東話聲、普通話真普通話聲，由語音合成生成，唔係真人錄音），唔靠裝置有冇邊種聲。筆順座標源自開源 Hanzi Writer data（Arphic Public License，唔係 MIT），同香港字形可能有少少出入，逐批核實中。免費、冇廣告、冇排行榜、冇限時，唔會收集小朋友嘅個人資料；首次開啟需要網絡載入字庫（筆順按 Level 分檔載入），星星同進度只存喺呢部裝置。</p>
   </section>
 
   <!-- ===== 練字 ===== -->
@@ -289,7 +289,7 @@
           <button type="button" class="listen-btn" id="btn-listen-yue">🔊 廣東話讀音</button>
           <button type="button" class="listen-btn put" id="btn-listen-put">🔊 普通話讀音</button>
         </div>
-        <p class="voice-badges"><span id="voice-badge-yue">廣東話聲：檢查緊…</span><span id="voice-badge-put">普通話聲：檢查緊…</span></p>
+        <p class="voice-badges"><span id="voice-badge-yue">廣東話聲：預錄真廣東話</span><span id="voice-badge-put">普通話聲：預錄普通話</span></p>
         <p class="listen-status" id="listen-status" aria-live="polite"></p>
         <div class="stroke-track">
           <div class="label">筆順進度</div>
@@ -958,22 +958,11 @@
   }
   function voiceLabel(v){ return v ? (v.name+"・"+(v.lang||"")) : ""; }
   function updateVoiceBadges(){
+    /* 預錄聲：唔靠裝置有冇邊種聲，標示固定講明 */
     var by=$("voice-badge-yue"), bp=$("voice-badge-put");
     if(!by||!bp) return;
-    if(!("speechSynthesis" in window)){
-      by.textContent="廣東話聲：裝置未支援朗讀"; bp.textContent="普通話聲：裝置未支援朗讀";
-      by.className="missing"; bp.className="missing"; return;
-    }
-    loadVoices();
-    if(!voices.length){
-      by.textContent="廣東話聲：檢查緊…"; bp.textContent="普通話聲：檢查緊…";
-      by.className=""; bp.className=""; return;
-    }
-    var vy=pickVoiceFor("yue"), vp=pickVoiceFor("put");
-    by.textContent = vy ? "廣東話聲："+voiceLabel(vy) : "廣東話聲：未有，要去設定加入";
-    bp.textContent = vp ? "普通話聲："+voiceLabel(vp) : "普通話聲：未有，要去設定加入";
-    by.className = vy ? "" : "missing";
-    bp.className = vp ? "" : "missing";
+    by.textContent="廣東話聲：預錄真廣東話"; bp.textContent="普通話聲：預錄普通話";
+    by.className=""; bp.className="";
   }
   function loadVoices(){
     if(!("speechSynthesis" in window)) return voices;
@@ -1053,16 +1042,44 @@
       }
     },2500);
   }
+  /* ===== 預錄讀音（主）＋裝置 TTS（後備）=====
+     裝置冇邊種聲會靜默用另一種代替（Kenny 真機：部機得廣東話聲、
+     冇普通話聲，普通話掣俾廣東話聲代替，兩掣一樣聲）。
+     所以兩邊都播預錄檔：廣東話真廣東話聲、普通話真普通話聲，
+     撳掣先載入嗰一條，唔一次過載晒。載入失敗先後備裝置 TTS（嚴格分聲）。 */
+  var audioPlayer=null, audioSeq=0;
+  function playPrerecorded(c,kind,statusEl){
+    var seq=++audioSeq;
+    var label=kind==="yue"?"預錄廣東話聲":"預錄普通話聲";
+    if(audioPlayer){ audioPlayer.pause(); }
+    if("speechSynthesis" in window && (window.speechSynthesis.speaking||window.speechSynthesis.pending)){
+      window.speechSynthesis.cancel();
+    }
+    var hex=c.ch.charCodeAt(0).toString(16).padStart(4,"0");
+    var a=new Audio("audio/"+kind+"/"+hex+".mp3");
+    audioPlayer=a;
+    a.preload="auto";
+    statusEl.textContent="播放緊"+label+"…聽唔到就檢查靜音掣同音量。";
+    a.onended=function(){ if(seq===audioSeq) statusEl.textContent=""; };
+    a.onerror=function(){
+      if(seq!==audioSeq) return;
+      statusEl.textContent=label+"載入唔到，試吓用裝置聲…";
+      speak(c.ch+"。"+c.word+"。",statusEl,kind);
+    };
+    var p=a.play(); /* 用戶點擊內同步 play，iOS 先出聲 */
+    if(p&&p.catch) p.catch(function(){
+      if(seq!==audioSeq) return;
+      statusEl.textContent=label+"播唔出，檢查靜音掣同音量，再撳多次。";
+    });
+  }
   $("btn-listen-yue").addEventListener("click",function(){
-    var c=CHARS[state.charIndex];
-    speak(c.ch+"。"+c.word+"。",$("listen-status"),"yue");
+    playPrerecorded(CHARS[state.charIndex],"yue",$("listen-status"));
   });
   $("btn-listen-put").addEventListener("click",function(){
-    var c=CHARS[state.charIndex];
-    speak(c.ch+"。"+c.word+"。",$("listen-status"),"put");
+    playPrerecorded(CHARS[state.charIndex],"put",$("listen-status"));
   });
   $("btn-listen-test").addEventListener("click",function(){
-    speak("你好，我係小墨。一齊寫字啦！",$("listen-test-status"),"yue");
+    playPrerecorded({ch:"人",word:"大人"},"yue",$("listen-test-status"));
   });
 
   window.addEventListener("resize",function(){ sizeCanvas(); });

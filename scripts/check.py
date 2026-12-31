@@ -57,10 +57,25 @@ for c in chars:
             # 拼音可由配詞 CC-CEDICT 讀音得出，唔喺單字表就人手核
             errors.append(f"{c['ch']} 拼音 {c['pin']} 單字表對唔中，停低人手核")
 
+# 預錄讀音閘：每字兩條音檔齊、大小合理、係 mp3
+for c in chars:
+    for kind in ('yue', 'put'):
+        p = f"{ROOT}/audio/{kind}/{ord(c['ch']):04x}.mp3"
+        if not os.path.exists(p):
+            errors.append(f"{c['ch']} 缺預錄{kind}音檔")
+            continue
+        size = os.path.getsize(p)
+        if not (2000 < size < 80000):
+            errors.append(f"{c['ch']} 預錄{kind}音檔大小異常 {size}")
+        head = open(p, 'rb').read(3)
+        if head != b'ID3' and not (head[0] == 0xFF and head[1] & 0xE0 == 0xE0):
+            errors.append(f"{c['ch']} 預錄{kind}音檔唔係 mp3")
+
 secret_re = re.compile(r'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{32,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----')
 for base, _, files in os.walk(ROOT):
     if '.git' in base:
         continue
+    files = [f for f in files if not f.endswith('.mp3')]
     for fn in files:
         p = os.path.join(base, fn)
         try:
