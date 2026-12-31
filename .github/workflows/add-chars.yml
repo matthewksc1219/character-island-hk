@@ -17,7 +17,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: 加下一批字（5 Level / 60 字）
+      - name: 安裝預錄讀音生成工具（edge-tts）
+        run: pip install edge-tts
+      - name: 加下一批字（5 Level / 60 字，連預錄廣東話／普通話讀音）
         id: batch
         run: |
           python3 scripts/add_batch.py | tee /tmp/summary.json
