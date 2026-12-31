@@ -866,15 +866,25 @@
   $("btn-rest").addEventListener("click",function(){ $("rest-overlay").classList.add("show"); $("btn-rest-close").focus(); });
   $("btn-rest-close").addEventListener("click",function(){ $("rest-overlay").classList.remove("show"); });
 
-  /* ===== 廣東話朗讀 ===== */
+  /* ===== 廣東話／普通話朗讀 =====
+     iOS Safari 注意：synth.speak() 必須喺用戶點擊手勢內同步呼叫，
+     放 setTimeout／等 voiceschanged 之後先 speak 會靜音。
+     所以呢度全部同步 speak，唔用 setTimeout 包住。 */
   var voices=[];
+  var currentUtterance=null; /* 全域引用，防止 utterance 被 GC 令朗讀中斷 */
+  var speakSeq=0;
   function loadVoices(){
-    if(!("speechSynthesis" in window)) return;
-    voices=window.speechSynthesis.getVoices()||[];
+    if(!("speechSynthesis" in window)) return voices;
+    var list=window.speechSynthesis.getVoices()||[];
+    if(list.length) voices=list;
+    return voices;
   }
   if("speechSynthesis" in window){
     loadVoices();
     window.speechSynthesis.addEventListener("voiceschanged",loadVoices);
+    /* 頁面載入後再預載幾次，撳掣嗰陣聲線清單盡量已經齊 */
+    setTimeout(loadVoices,300);
+    setTimeout(loadVoices,1200);
   }
   function pickVoiceFor(kind){
     loadVoices();
@@ -887,46 +897,61 @@
     }
     return null;
   }
-  function speak(text,statusEl,kind,retried){
+  function speak(text,statusEl,kind){
     if(!("speechSynthesis" in window)){
       statusEl.textContent="呢部裝置未支援朗讀，可以請家長讀俾你聽。";
       return;
     }
+    var synth=window.speechSynthesis;
     loadVoices();
     var v=pickVoiceFor(kind);
-    if(!v && voices.length===0 && !retried){
-      /* 聲線清單可能未載入完，等 voiceschanged 或者稍等再判斷，唔好即刻判冇聲 */
-      statusEl.textContent="準備朗讀…";
-      var done=false;
-      function retry(){ if(done) return; done=true; speak(text,statusEl,kind,true); }
-      window.speechSynthesis.addEventListener("voiceschanged",retry,{once:true});
-      setTimeout(retry,700);
-      return;
-    }
-    if(!v){
+    if(!v && voices.length>0){
+      /* 聲線清單已經載入、真係冇啱嘅聲：講清楚點加，唔用其他語言聲冒充 */
       statusEl.textContent = kind==="yue"
-        ? "呢部機未有廣東話聲，可以去裝置設定加入廣東話語音，再撳多次。唔會用普通話聲代替廣東話㗎。"
-        : "呢部機未有普通話聲，可以去裝置設定加入普通話語音，再撳多次。";
+        ? "搵唔到廣東話聲：去「設定 → 輔助使用 → 語音內容 → 語音」加入廣東話（香港）語音，再返嚟撳多次。唔會用普通話聲代替廣東話㗎。"
+        : "搵唔到普通話聲：去「設定 → 輔助使用 → 語音內容 → 語音」加入普通話語音，再返嚟撳多次。";
       return;
     }
-    var synth=window.speechSynthesis;
-    synth.cancel();
-    statusEl.textContent="準備朗讀…如果聽唔到聲，檢查吓靜音掣同音量，再撳多次。";
+    /* 有聲，或者聲線清單仲未載入（voices 空）：即刻同步 speak。
+       清單未載入時用 lang 指定語言，系統會用啱語言嘅聲讀，
+       唔等 voiceschanged，免得脫離點擊手勢俾 iOS 靜音。 */
+    var seq=++speakSeq;
+    var u=new SpeechSynthesisUtterance(text);
+    if(v){ u.voice=v; u.lang=v.lang; }
+    else { u.lang = kind==="yue" ? "zh-HK" : "zh-CN"; }
+    u.volume=1; u.rate=0.82; u.pitch=1.05;
+    var started=false;
+    u.onstart=function(){
+      started=true;
+      if(seq===speakSeq) statusEl.textContent="朗讀緊…聽唔到就檢查靜音掣同音量。";
+    };
+    u.onend=function(){
+      if(currentUtterance===u) currentUtterance=null;
+      if(seq===speakSeq) statusEl.textContent="";
+    };
+    u.onerror=function(e){
+      if(currentUtterance===u) currentUtterance=null;
+      if(seq!==speakSeq) return;
+      if(e && (e.error==="canceled"||e.error==="interrupted")) return;
+      statusEl.textContent="有聲但播唔出：檢查裝置側邊靜音掣有冇開、音量推大，再撳多次試吓。";
+    };
+    currentUtterance=u;
+    statusEl.textContent="準備出聲…";
+    /* 只喺真係讀緊／排緊隊先 cancel，唔好無條件 cancel 吞聲；
+       cancel 之後即刻同步 speak，唔好 setTimeout 延遲。 */
+    if(synth.speaking||synth.pending) synth.cancel();
+    if(synth.paused) synth.resume();
+    synth.speak(u);
+    synth.resume();
+    /* 看門狗：幾秒都未開始又唔係讀緊，先至提示播唔出 */
     setTimeout(function(){
-      var u=new SpeechSynthesisUtterance(text);
-      u.voice=v; u.lang=v.lang;
-      u.rate=0.82; u.pitch=1.05;
-      var started=false;
-      u.onstart=function(){ started=true; statusEl.textContent="朗讀緊…"; };
-      u.onend=function(){ statusEl.textContent=""; };
-      u.onerror=function(){ statusEl.textContent="朗讀唔到，檢查吓靜音掣同音量，再撳多次試吓。"; };
-      synth.speak(u);
-      setTimeout(function(){
-        if(!started && !synth.speaking){
-          statusEl.textContent="好似未有聲，檢查吓裝置靜音掣同音量，再撳多次。";
-        }
-      },1600);
-    },90);
+      if(seq!==speakSeq||started) return;
+      if(synth.speaking||synth.pending){
+        statusEl.textContent="朗讀緊…聽唔到就檢查靜音掣同音量。";
+      }else{
+        statusEl.textContent="有聲但播唔出：檢查裝置側邊靜音掣有冇開、音量推大，再撳多次試吓。";
+      }
+    },2500);
   }
   $("btn-listen-yue").addEventListener("click",function(){
     var c=CHARS[state.charIndex];
